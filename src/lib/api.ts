@@ -1,6 +1,7 @@
 import type { HousesDoc, HistoryRecord, Settings, Status, Summary } from "./types";
 
-// API 呼び出しヘルパ。認証は HttpOnly クッキーに任せ、トークンを JS 側で保持しない。
+// API 呼び出しヘルパ。v1.0.1 でアプリ独自のパスワード認証は撤廃（ログイン・ログアウト・me は無し）。
+// 重要操作の可否はサーバー側が判定する（許可が無ければ 403 とメッセージを返す）。
 async function call<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await fetch(`/api/${path}`, {
     credentials: "same-origin",
@@ -16,9 +17,6 @@ async function call<T>(path: string, init?: RequestInit): Promise<T> {
 
 export const api = {
   status: () => call<Status>("status"),
-  me: () => fetch("/api/me", { credentials: "same-origin" }),
-  login: (password: string) => call<{ ok: boolean }>("login", { method: "POST", body: JSON.stringify({ password }) }),
-  logout: () => call<{ ok: boolean }>("logout", { method: "POST" }),
   houses: () => call<HousesDoc>("houses"),
   saveHouses: (houses: House2[]) => call<HousesDoc>("houses", { method: "PUT", body: JSON.stringify({ houses }) }),
   settings: () => call<Settings>("settings"),

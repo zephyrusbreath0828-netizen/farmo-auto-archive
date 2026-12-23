@@ -26,6 +26,9 @@ export default function Settings() {
       .catch((e) => setError(e.message));
   }, []);
 
+  // 書き込み（設定変更・手動実行・取り込み）の許可。既定は false（安全側）。
+  const canWrite = status?.writeAccess?.enabled === true;
+
   const save = async (patch: Partial<Settings>) => {
     setError(""); setMessage("");
     try {
@@ -60,6 +63,15 @@ export default function Settings() {
     <>
       {message && <div className="card"><p className="success">{message}</p></div>}
       {error && <div className="card"><p className="error">{error}</p></div>}
+      {!canWrite && (
+        <div className="card">
+          <p className="note">
+            現在は<strong>読み取り専用</strong>です。設定の保存・バックアップ手動実行・CSV 取り込みのボタンは無効になっています。
+            有効にするには、Vercel の Deployment Protection を設定したうえで環境変数 <code>FARMO_WRITE_ACCESS=vercel-protection</code> を追加してください
+            （手順: docs/setup-vercel.md）。自動化から呼ぶ場合は <code>FARMO_ADMIN_TOKEN</code> の指定でも許可されます。
+          </p>
+        </div>
+      )}
 
       <div className="card">
         <h2>farmo 接続設定</h2>
@@ -70,7 +82,8 @@ export default function Settings() {
         </p>
         <label className="field">
           <span>farmo 自動操作の意図設定（実行には別途 検証済みフラグが必要）</span>
-          <select value={settings.auto_fetch_enabled ? "1" : "0"} onChange={(e) => save({ auto_fetch_enabled: e.target.value === "1" })}>
+          <select value={settings.auto_fetch_enabled ? "1" : "0"} disabled={!canWrite}
+                  onChange={(e) => save({ auto_fetch_enabled: e.target.value === "1" })}>
             <option value="0">無効（手動 CSV 取り込み方式）</option>
             <option value="1">有効化を意図（要検証）</option>
           </select>
@@ -82,10 +95,11 @@ export default function Settings() {
         <h2>Box 接続設定 / 保存先フォルダー</h2>
         <label className="field">
           <span>Box ルート直下に作成するフォルダー名</span>
-          <input value={settings.box_root_folder} onChange={(e) => setSettings({ ...settings, box_root_folder: e.target.value })} />
+          <input value={settings.box_root_folder} disabled={!canWrite}
+                 onChange={(e) => setSettings({ ...settings, box_root_folder: e.target.value })} />
         </label>
         <p className="note">Box 接続状態: {status.box ? "環境変数設定済み" : "未設定（docs/setup-box.md を参照）"}</p>
-        <button className="btn" onClick={() => save({ box_root_folder: settings.box_root_folder })}>保存</button>
+        <button className="btn" disabled={!canWrite} onClick={() => save({ box_root_folder: settings.box_root_folder })}>保存</button>
         <p className="note">フォルダー構成は「{settings.box_root_folder}/&lt;ハウス名&gt;/Original CSV・Monthly CSV・Excel」で自動作成されます。</p>
       </div>
 
@@ -93,15 +107,16 @@ export default function Settings() {
         <h2>定期実行設定</h2>
         <label className="field">
           <span>実行日（毎月）</span>
-          <input type="number" min={1} max={28} value={settings.schedule_day_of_month}
+          <input type="number" min={1} max={28} value={settings.schedule_day_of_month} disabled={!canWrite}
                  onChange={(e) => setSettings({ ...settings, schedule_day_of_month: Number(e.target.value) })} />
         </label>
         <label className="field">
           <span>実行時刻（日本時間・時）</span>
-          <input type="number" min={0} max={23} value={settings.schedule_jst_hour}
+          <input type="number" min={0} max={23} value={settings.schedule_jst_hour} disabled={!canWrite}
                  onChange={(e) => setSettings({ ...settings, schedule_jst_hour: Number(e.target.value) })} />
         </label>
-        <button className="btn" onClick={() => save({ schedule_day_of_month: settings.schedule_day_of_month, schedule_jst_hour: settings.schedule_jst_hour })}>保存</button>
+        <button className="btn" disabled={!canWrite}
+                onClick={() => save({ schedule_day_of_month: settings.schedule_day_of_month, schedule_jst_hour: settings.schedule_jst_hour })}>保存</button>
         <p className="note">
           実体は GitHub Actions の cron（UTC 表記）です。管理画面の希望時刻を反映するには
           docs/setup-github.md の手順で workflow の cron 行を更新してください（UTC = 日本時間 − 9時間）。
@@ -112,18 +127,18 @@ export default function Settings() {
         <h2>バックアップ手動実行（GitHub Actions へ依頼）</h2>
         <div className="row">
           <label className="field"><span>対象年（空欄なら前月）</span>
-            <input value={year} placeholder="2026" onChange={(e) => setYear(e.target.value)} /></label>
+            <input value={year} placeholder="2026" disabled={!canWrite} onChange={(e) => setYear(e.target.value)} /></label>
           <label className="field"><span>対象月（空欄なら前月）</span>
-            <input value={month} placeholder="11" onChange={(e) => setMonth(e.target.value)} /></label>
+            <input value={month} placeholder="11" disabled={!canWrite} onChange={(e) => setMonth(e.target.value)} /></label>
           <label className="field"><span>対象ハウス（カンマ区切り・空欄なら全有効ハウス）</span>
-            <input value={houses} placeholder="木沢南棟,木沢北棟" onChange={(e) => setHouses(e.target.value)} /></label>
+            <input value={houses} placeholder="木沢南棟,木沢北棟" disabled={!canWrite} onChange={(e) => setHouses(e.target.value)} /></label>
           <label className="field"><span>モード</span>
-            <select value={mode} onChange={(e) => setMode(e.target.value)}>
+            <select value={mode} disabled={!canWrite} onChange={(e) => setMode(e.target.value)}>
               <option value="process">process（Box の原本CSVを結合・Excel生成）</option>
               <option value="auto">auto（farmo 自動取得込み・Phase 3）</option>
               <option value="fetch-only">fetch-only（取得と原本保存のみ）</option>
             </select></label>
-          <button className="btn" onClick={trigger} disabled={busy}>{busy ? "依頼中…" : "実行を依頼"}</button>
+          <button className="btn" onClick={trigger} disabled={busy || !canWrite}>{busy ? "依頼中…" : "実行を依頼"}</button>
         </div>
         <p className="note">
           実行は GitHub Actions 上で行われます（Vercel ではブラウザー自動操作を実行しません）。
@@ -136,12 +151,12 @@ export default function Settings() {
         <h2>手動 CSV 取り込み（farmo 画面からダウンロードした CSV）</h2>
         <div className="row">
           <label className="field"><span>ハウス名</span>
-            <input value={impHouse} placeholder="木沢南棟" onChange={(e) => setImpHouse(e.target.value)} /></label>
+            <input value={impHouse} placeholder="木沢南棟" disabled={!canWrite} onChange={(e) => setImpHouse(e.target.value)} /></label>
           <label className="field"><span>対象年月（yyyymm）</span>
-            <input value={impYm} placeholder="202611" onChange={(e) => setImpYm(e.target.value)} /></label>
+            <input value={impYm} placeholder="202611" disabled={!canWrite} onChange={(e) => setImpYm(e.target.value)} /></label>
           <label className="field"><span>CSV ファイル</span>
-            <input type="file" accept=".csv,text/csv" onChange={(e) => setFile(e.target.files?.[0] || null)} /></label>
-          <button className="btn" onClick={doImport} disabled={busy || !file || !impHouse || !/^\d{6}$/.test(impYm)}>取り込む</button>
+            <input type="file" accept=".csv,text/csv" disabled={!canWrite} onChange={(e) => setFile(e.target.files?.[0] || null)} /></label>
+          <button className="btn" onClick={doImport} disabled={busy || !canWrite || !file || !impHouse || !/^\d{6}$/.test(impYm)}>取り込む</button>
         </div>
         <p className="note">
           取り込んだ原本 CSV は Box の Original CSV/&lt;対象年月&gt;/ へ保存されます（チェックサムで重複検出）。

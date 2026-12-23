@@ -48,9 +48,16 @@ export interface Summary {
   auto_fetch: string;
 }
 
+// 書き込み（重要操作）の許可状態。値そのもの（トークン等）は返さない。
+export interface WriteAccess {
+  mode: "read-only" | "vercel-protection";
+  enabled: boolean;
+  tokenConfigured: boolean;
+}
+
 export interface Status {
   box: boolean;
   githubTrigger: boolean;
-  adminPasswordSet: boolean;
+  writeAccess?: WriteAccess;
   farmoAutoFetch: string;
 }

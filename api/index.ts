@@ -2,16 +2,21 @@
 // 過去の Serverless Functions 数上限超過を繰り返さないため、API はこの 1 ファイルに集約し
 // vercel.json の rewrite で /api/* をすべてここへルーティングする。
 //
+// v1.0.1: アプリ独自の管理者パスワード認証（/api/login・/api/logout・/api/me・セッション Cookie）を撤廃。
+//   - 参照系 API（status / houses GET / settings GET / history / summary）はパスワードなしで利用できる
+//   - 変更系 API（PUT houses / PUT settings / POST trigger / POST import）は「書き込み許可」がある場合のみ実行
+//       1) Vercel Deployment Protection などの外部アクセス制御を有効にした運用で FARMO_WRITE_ACCESS=vercel-protection
+//       2) 自動化向け: FARMO_ADMIN_TOKEN と一致する Authorization: Bearer / x-farmo-admin-token ヘッダー
+//     どちらも無ければ読み取り専用（403）。既定は読み取り専用。
+//
 // エンドポイント:
-//   POST /api/login | /api/logout   認証（HttpOnly クッキー）
-//   GET  /api/me | /api/status      状態確認（status は未認証で可）
+//   GET  /api/status                 状態確認（環境変数の有無のみ。値は返さない）
 //   GET/PUT /api/houses             ハウス管理（Box _config/houses.json）
 //   GET/PUT /api/settings           定期実行・保存先などの設定（Box _config/settings.json）
 //   GET  /api/history | /api/summary バックアップ履歴・ダッシュボード集計
 //   POST /api/trigger               GitHub Actions への手動実行依頼（workflow_dispatch）
 //   POST /api/import                手動 CSV 取り込み（Box Original CSV へ保存）
 import crypto from "crypto";
-import { checkPassword, checkToken, makeToken, sessionCookie, clearCookie, getCookie, COOKIE_NAME } from "./auth";
 import { getBox, boxRoot, boxEnvReady, BoxClient } from "./box";
 
 // 管理画面からも編集できる初期ハウス登録候補（製品ID未確認の施設は空欄。推測して登録しない）
@@ -32,9 +37,60 @@ const DEFAULT_SETTINGS = {
   auto_fetch_verified: false,
 };
 
+// ---- 書き込み（重要操作）の許可判定 ----
+// アプリ独自のパスワードは使わない。重要操作は「外部のアクセス制御（Vercel Deployment Protection）で
+// 守られた環境で、その設定をした運用者だけが有効化する」か「管理者トークンを提示する」場合のみ許可する。
+const WRITE_ACCESS_ENV = "FARMO_WRITE_ACCESS";
+const ADMIN_TOKEN_ENV = "FARMO_ADMIN_TOKEN";
+const WRITE_ACCESS_PROTECTED = "vercel-protection";
+
+export type WriteAccessMode = "read-only" | typeof WRITE_ACCESS_PROTECTED;
+
+export function writeAccessMode(): WriteAccessMode {
+  return String(process.env[WRITE_ACCESS_ENV] || "").trim().toLowerCase() === WRITE_ACCESS_PROTECTED
+    ? WRITE_ACCESS_PROTECTED
+    : "read-only";
+}
+
+function adminTokenConfigured(): boolean {
+  return !!String(process.env[ADMIN_TOKEN_ENV] || "").trim();
+}
+
+function sameSecret(given: string, expected: string): boolean {
+  // 長さの差で早期リターンしないよう、ハッシュ同士を定数時間比較する
+  const a = crypto.createHash("sha256").update(given).digest();
+  const b = crypto.createHash("sha256").update(expected).digest();
+  return crypto.timingSafeEqual(a, b);
+}
+
+export function writeAccess(req: any): { allowed: boolean; via: "token" | "vercel-protection" | "none"; mode: WriteAccessMode } {
+  const mode = writeAccessMode();
+  const expected = String(process.env[ADMIN_TOKEN_ENV] || "").trim();
+  if (expected) {
+    const h = req?.headers || {};
+    const auth = String(h.authorization || h.Authorization || "");
+    const bearer = auth.toLowerCase().startsWith("bearer ") ? auth.slice(7).trim() : "";
+    const given = bearer || String(h["x-farmo-admin-token"] || "");
+    if (given && sameSecret(given, expected)) return { allowed: true, via: "token", mode };
+  }
+  if (mode === WRITE_ACCESS_PROTECTED) return { allowed: true, via: WRITE_ACCESS_PROTECTED, mode };
+  return { allowed: false, via: "none", mode };
+}
+
+const WRITE_DENIED_MESSAGE =
+  "この操作は現在無効です（読み取り専用モード）。Vercel Deployment Protection を有効にしたうえで環境変数 FARMO_WRITE_ACCESS=vercel-protection を設定するか、" +
+  "管理者トークン（FARMO_ADMIN_TOKEN）を Authorization: Bearer で指定してください（手順: docs/setup-vercel.md）。";
+
+function isWriteRequest(path: string, method: string): boolean {
+  const m = method.toUpperCase();
+  return (path === "houses" && m === "PUT") || (path === "settings" && m === "PUT") ||
+    (path === "trigger" && m === "POST") || (path === "import" && m === "POST");
+}
+
 function json(res: any, code: number, body: any): void {
   res.statusCode = code;
   res.setHeader("Content-Type", "application/json; charset=utf-8");
+  res.setHeader("Cache-Control", "no-store");
   res.end(JSON.stringify(body));
 }
 
@@ -84,41 +140,37 @@ async function historyFolder(box: BoxClient): Promise<string> {
 export default async function handler(req: any, res: any): Promise<void> {
   const url = new URL(req.url || "/", "https://localhost");
   const path = url.pathname.replace(/^\/api\/?/, "").replace(/\/$/, "");
+  const method = String(req.method || "GET").toUpperCase();
   try {
-    // ---- 認証まわり（未認証で呼べるのは status のみ）----
-    if (path === "login" && req.method === "POST") {
-      const body = await readJson(req);
-      if (!checkPassword(String(body.password || ""))) return fail(res, 401, "パスワードが違います");
-      res.setHeader("Set-Cookie", sessionCookie(makeToken()));
-      return json(res, 200, { ok: true });
-    }
-    if (path === "logout" && req.method === "POST") {
-      res.setHeader("Set-Cookie", clearCookie());
-      return json(res, 200, { ok: true });
-    }
-    if (path === "status" && req.method === "GET") {
+    // 認証は行わない。v1.0.0 の /api/login・/api/logout・/api/me は廃止し、下の 404 に落ちる。
+    if (path === "status" && method === "GET") {
       return json(res, 200, {
         box: boxEnvReady(),
         githubTrigger: !!(process.env.GITHUB_TRIGGER_TOKEN && process.env.GITHUB_REPO),
-        adminPasswordSet: !!process.env.ADMIN_PASSWORD_HASH,
+        // 値そのものは返さず、書き込み許可の状態だけを返す
+        writeAccess: {
+          mode: writeAccessMode(),
+          enabled: writeAccessMode() === WRITE_ACCESS_PROTECTED,
+          tokenConfigured: adminTokenConfigured(),
+        },
         farmoAutoFetch: process.env.FARMO_AUTO_FETCH_ENABLED
           ? "設定あり（利用規約・実画面仕様の確認後に有効化。未検証）" : "未設定（手動CSV取り込み方式）",
       });
     }
 
-    // ---- 認証必須 ----
-    if (!checkToken(getCookie(req, COOKIE_NAME))) return fail(res, 401, "未認証です（ログインしてください）");
-
-    if (path === "me" && req.method === "GET") return json(res, 200, { authenticated: true });
+    // ---- 重要操作（変更系 API）は書き込み許可がある場合のみ ----
+    if (isWriteRequest(path, method) && !writeAccess(req).allowed) {
+      return fail(res, 403, WRITE_DENIED_MESSAGE);
+    }
 
     if (path === "houses") {
       const box = getBox();
       const cfg = await configFolder(box);
-      if (req.method === "GET") {
+      if (method === "GET") {
         const saved = await readJsonFile(box, cfg, "houses.json", { houses: DEFAULT_HOUSES });
         return json(res, 200, saved);
       }
-      if (req.method === "PUT") {
+      if (method === "PUT") {
         const body = await readJson(req);
         const houses = Array.isArray(body.houses) ? body.houses : null;
         if (!houses) return fail(res, 400, "houses 配列が必要です");
@@ -136,11 +188,11 @@ export default async function handler(req: any, res: any): Promise<void> {
     if (path === "settings") {
       const box = getBox();
       const cfg = await configFolder(box);
-      if (req.method === "GET") {
+      if (method === "GET") {
         const saved = await readJsonFile(box, cfg, "settings.json", DEFAULT_SETTINGS);
         return json(res, 200, saved);
       }
-      if (req.method === "PUT") {
+      if (method === "PUT") {
         const body = await readJson(req);
         const merged = { ...DEFAULT_SETTINGS, ...(await readJsonFile(box, cfg, "settings.json", {})), ...body };
         await writeJsonFile(box, cfg, "settings.json", merged);
@@ -148,14 +200,14 @@ export default async function handler(req: any, res: any): Promise<void> {
       }
     }
 
-    if (path === "history" && req.method === "GET") {
+    if (path === "history" && method === "GET") {
       const box = getBox();
       const log: any[] = await readJsonFile(box, await historyFolder(box), "log.json", []);
       const limit = parseInt(url.searchParams.get("limit") || "100", 10);
       return json(res, 200, { records: log.slice(-limit).reverse() });
     }
 
-    if (path === "summary" && req.method === "GET") {
+    if (path === "summary" && method === "GET") {
       const box = getBox();
       const cfg = await configFolder(box);
       const housesDoc = await readJsonFile(box, cfg, "houses.json", { houses: DEFAULT_HOUSES });
@@ -175,7 +227,7 @@ export default async function handler(req: any, res: any): Promise<void> {
       });
     }
 
-    if (path === "trigger" && req.method === "POST") {
+    if (path === "trigger" && method === "POST") {
       const token = process.env.GITHUB_TRIGGER_TOKEN;
       const repo = process.env.GITHUB_REPO; // 例: owner/repo
       if (!token || !repo) return fail(res, 503, "GitHub 連携未設定（GITHUB_TRIGGER_TOKEN / GITHUB_REPO を Vercel 環境変数に設定してください）");
@@ -198,7 +250,7 @@ export default async function handler(req: any, res: any): Promise<void> {
       return json(res, 200, { ok: true, message: "GitHub Actions へ実行を依頼しました（実行履歴は Actions およびバックアップ履歴画面で確認できます）" });
     }
 
-    if (path === "import" && req.method === "POST") {
+    if (path === "import" && method === "POST") {
       const body = await readJson(req);
       const house = String(body.house || "").trim();
       const ym = String(body.ym || "").trim();

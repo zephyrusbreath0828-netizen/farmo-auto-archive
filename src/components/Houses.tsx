@@ -7,6 +7,8 @@ export default function Houses() {
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
   const [draft, setDraft] = useState<House[]>([]);
+  // 書き込み（保存）が許可されているか。既定は false（安全側）。
+  const [canWrite, setCanWrite] = useState(false);
 
   const load = async () => {
     try {
@@ -17,7 +19,10 @@ export default function Houses() {
       setError(e.message);
     }
   };
-  useEffect(() => { load(); }, []);
+  useEffect(() => {
+    load();
+    api.status().then((s) => setCanWrite(s.writeAccess?.enabled === true)).catch(() => setCanWrite(false));
+  }, []);
 
   const update = (i: number, patch: Partial<House>) => {
     setDraft((prev) => prev.map((h, idx) => (idx === i ? { ...h, ...patch } : h)));
@@ -42,6 +47,11 @@ export default function Houses() {
   return (
     <div className="card">
       <h2>ハウス管理</h2>
+      {!canWrite && (
+        <p className="note">
+          現在は読み取り専用（保存は無効）です。保存を有効にするには docs/setup-vercel.md の「アクセス制御と書き込み許可」を参照してください。
+        </p>
+      )}
       <table>
         <thead>
           <tr>
@@ -65,8 +75,8 @@ export default function Houses() {
         </tbody>
       </table>
       <div className="row" style={{ marginTop: 12 }}>
-        <button className="btn ghost" onClick={addRow}>+ 行追加</button>
-        <button className="btn" onClick={save}>保存</button>
+        <button className="btn ghost" onClick={addRow} disabled={!canWrite}>+ 行追加</button>
+        <button className="btn" onClick={save} disabled={!canWrite}>保存</button>
       </div>
       {message && <p className="success">{message}</p>}
       {error && <p className="error">{error}</p>}
