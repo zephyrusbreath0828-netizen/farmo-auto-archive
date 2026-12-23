@@ -26,13 +26,6 @@ export default function Dashboard() {
     ? `毎月 ${summary.last_run?.ym ?? ""} 分の実績あり（定期実行: 毎月1日 日本時間）`
     : "未実行（毎月1日 日本時間に前月分を実行予定）";
 
-  const write = status.writeAccess;
-  const writeLabel = write?.enabled
-    ? "有効（Deployment Protection で保護）"
-    : write?.tokenConfigured
-      ? "読み取り専用（トークン指定時のみ重要操作可）"
-      : "読み取り専用（重要操作は無効）";
-
   return (
     <>
       <div className="grid">
@@ -60,13 +53,14 @@ export default function Dashboard() {
               <td><span className={`badge ${status.box ? "ok" : "failed"}`}>{status.box ? "環境変数設定済み" : "未設定"}</span></td></tr>
             <tr><th>GitHub Actions 手動実行</th>
               <td><span className={`badge ${status.githubTrigger ? "ok" : "failed"}`}>{status.githubTrigger ? "連携設定済み" : "未設定"}</span></td></tr>
-            <tr><th>設定変更・手動実行（書き込み）</th>
-              <td><span className={`badge ${write?.enabled ? "ok" : "warn"}`}>{writeLabel}</span></td></tr>
+            <tr><th>変更系操作の保護（実行依頼・設定変更・取り込み）</th>
+              <td><span className={`badge ${status.mutationsEnabled ? "ok" : "warn"}`}>
+                {status.mutationsEnabled
+                  ? "有効（Vercel Deployment Protection 由来のアクセス制御が設定済み）"
+                  : "無効化中（MANAGEMENT_PROTECTION 未設定のため重要操作を停止・参照のみ可能）"}</span></td></tr>
           </tbody>
         </table>
         <p className="note">
-          パスワード入力なしで表示しています。重要操作（設定変更・手動実行・CSV 取り込み）を有効にする手順は
-          docs/setup-vercel.md の「アクセス制御と書き込み許可」を参照してください。
           取得データの対象期間は「バックアップ履歴」タブで確認できます。
           月次実行は GitHub Actions（cron、UTC 表記）で動作し、Vercel 上では実行されません。
         </p>
