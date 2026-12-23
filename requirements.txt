@@ -1,0 +1,7 @@
+# Farmo Auto Archive — Python 依存（GitHub Actions / ローカル検証用）
+openpyxl>=3.1
+requests>=2.31
+PyJWT>=2.8
+cryptography>=42.0
+playwright>=1.44
+pytest>=8.0
