@@ -45,11 +45,19 @@ export interface Summary {
   success_count: number;
   failed_count: number;
   box_connected: boolean;
+  box_state?: string;
+  box_missing_env?: string[];
+  box_error?: string;
+  warning?: string;
   auto_fetch: string;
 }
 
+export type BoxState = "未設定" | "接続失敗" | "接続済み";
+
 export interface Status {
-  box: boolean;
+  box: BoxState;
+  boxError: string;
+  missingEnv: string[];
   githubTrigger: boolean;
   mutationsEnabled: boolean;
   farmoAutoFetch: string;

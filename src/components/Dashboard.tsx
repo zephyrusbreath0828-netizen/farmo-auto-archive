@@ -19,15 +19,21 @@ export default function Dashboard() {
   }, []);
 
   if (error) return <div className="card"><p className="error">{error}</p>
-    <p className="note">Box / Vercel の環境変数設定を確認してください（docs/setup-vercel.md・docs/setup-box.md）。</p></div>;
+    <p className="note">Vercel の Functions ログで構造化ログ（api_path / error_class / stage）を確認してください。</p></div>;
   if (!summary || !status) return <div className="loading">読み込み中…</div>;
 
   const nextRun = summary.last_backup
     ? `毎月 ${summary.last_run?.ym ?? ""} 分の実績あり（定期実行: 毎月1日 日本時間）`
     : "未実行（毎月1日 日本時間に前月分を実行予定）";
+  const boxBadge = summary.box_state === "接続済み" ? "ok" : summary.box_state === "接続失敗" ? "failed" : "warn";
 
   return (
     <>
+      {summary.warning && <div className="card"><p className="error">{summary.warning}</p>
+        {summary.box_state === "未設定" && summary.box_missing_env && summary.box_missing_env.length > 0 && (
+          <p className="note">未設定の Box 環境変数: {summary.box_missing_env.join(" / ")}（値は表示されません。docs/setup-box.md を参照）</p>
+        )}
+      </div>}
       <div className="grid">
         <div className="stat"><div className="label">登録ハウス数</div>
           <div className="value">{summary.enabled_count} / {summary.house_count} 有効</div></div>
@@ -35,8 +41,11 @@ export default function Dashboard() {
           <div className="value" style={{ fontSize: 15 }}>{fmt(summary.last_backup)}</div></div>
         <div className="stat"><div className="label">成功 / 失敗（履歴累計）</div>
           <div className="value">{summary.success_count} <small>/ {summary.failed_count}</small></div></div>
-        <div className="stat ok"><div className="label">Box 接続状態</div>
-          <div className="value">{summary.box_connected ? "接続済み" : "未接続"}</div></div>
+        <div className={`stat ${summary.box_state === "接続済み" ? "ok" : ""}`}>
+          <div className="label">Box 接続状態</div>
+          <div className="value" style={{ fontSize: 16 }}>
+            <span className={`badge ${boxBadge}`}>{summary.box_state || "未設定"}</span>
+          </div></div>
         <div className="stat"><div className="label">farmo 自動取得</div>
           <div className="value" style={{ fontSize: 14 }}>{summary.auto_fetch}</div></div>
         <div className="stat"><div className="label">定期実行</div>
@@ -50,7 +59,14 @@ export default function Dashboard() {
               <td><span className={`badge ${status.farmoAutoFetch.startsWith("未設定") ? "muted" : "warn"}`}>{status.farmoAutoFetch}</span></td></tr>
             <tr><th>手動 CSV 取り込み方式</th><td><span className="badge ok">利用可能</span></td></tr>
             <tr><th>Box 連携（JWT）</th>
-              <td><span className={`badge ${status.box ? "ok" : "failed"}`}>{status.box ? "環境変数設定済み" : "未設定"}</span></td></tr>
+              <td><span className={`badge ${status.box === "接続済み" ? "ok" : status.box === "接続失敗" ? "failed" : "warn"}`}>{status.box}</span>
+                {status.box === "未設定" && status.missingEnv.length > 0 && (
+                  <span className="note">（未設定: {status.missingEnv.join(" / ")}）</span>
+                )}
+                {status.box === "接続失敗" && status.boxError && (
+                  <span className="note">（{status.boxError}）</span>
+                )}
+              </td></tr>
             <tr><th>GitHub Actions 手動実行</th>
               <td><span className={`badge ${status.githubTrigger ? "ok" : "failed"}`}>{status.githubTrigger ? "連携設定済み" : "未設定"}</span></td></tr>
             <tr><th>変更系操作の保護（実行依頼・設定変更・取り込み）</th>

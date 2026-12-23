@@ -93,7 +93,11 @@ export default function Settings() {
           <span>Box ルート直下に作成するフォルダー名</span>
           <input value={settings.box_root_folder} onChange={(e) => setSettings({ ...settings, box_root_folder: e.target.value })} />
         </label>
-        <p className="note">Box 接続状態: {status.box ? "環境変数設定済み" : "未設定（docs/setup-box.md を参照）"}</p>
+        <p className="note">
+          Box 接続状態: <span className={`badge ${status.box === "接続済み" ? "ok" : status.box === "接続失敗" ? "failed" : "warn"}`}>{status.box}</span>
+          {status.box === "未設定" && status.missingEnv.length > 0 && `（未設定: ${status.missingEnv.join(" / ")}）`}
+          {status.box !== "接続済み" && " — Box が必要な操作（保存・取り込み）は接続完了まで無効です（docs/setup-box.md を参照）"}
+        </p>
         <button className="btn" onClick={() => save({ box_root_folder: settings.box_root_folder })}>保存</button>
         <p className="note">フォルダー構成は「{settings.box_root_folder}/&lt;ハウス名&gt;/Original CSV・Monthly CSV・Excel」で自動作成されます。</p>
       </div>

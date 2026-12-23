@@ -1,20 +1,25 @@
 # テスト結果・未実装/未検証項目
 
-Farmo Auto Archive — v1.0.1（管理者パスワード認証の完全撤廃）— 2026-12-23 時点
+Farmo Auto Archive — v1.0.1（API安定化: HTTP 500 解消・Box 未接続時の正常動作）— 2026-12-23 時点
 
-## 0. v1.0.1 修正の検証
+## API 通信エラー（HTTP 500）の原因と対策
 
-### ローカル環境で実施済み
+- **原因（最有力）**: GitHub 上の `api/index.ts` が旧版のまま（削除済み `api/auth.ts` を import する版）でデプロイされた結果、Function のモジュール読み込み時に例外が発生し、`/api/*` がすべて 500 になっていた。
+- **対策**: `api/index.ts` を全面改修（auth.ts への依存は存在しない）。加えて:
+  - `vercel.json` の rewrite を `/api/(.*) → /api/index?__path=$1` に変更し、元パスを確実に取得（req.url が書き換えられても `__path` で解決）。
+  - Box 未接続を**正常な初期状態**として扱う: GET 系 5 エンドポイント（status / summary / houses / history / settings）は Box 未設定でも 200 + 初期値を返す。
+  - Box 状態を「未設定 / 接続失敗 / 接続済み」で区別して表示（未設定の環境変数名を値なしで通知）。
+  - 構造化エラーログ（api_path / http_method / error_class / stage / ts）を Vercel ログへ出力（秘密情報は記録しない）。
+- **運用上の注意**: GitHub で `api/index.ts`・`vercel.json` の両方を確実に差し替えること（ブラウザーアップロードの場合は上書き + 削除対象ファイルの削除が必要）。
 
-| # | 確認項目（指示書 §8 対応） | 方法 | 結果 |
-|---|---|---|---|
-| 1–5 | ログイン画面非表示・パスワード入力欄なし・ログインボタンなし・ダッシュボード直接表示 | ビルド後の `dist/` 全文検索（ログイン UI の文字列・`Login` コンポーネント参照の有無） | ログイン画面の要素は生成されない（下記 §0.2 参照） |
-| 6–7 | `/api/login`・`/api/me` を呼び出さない | ソース全体を `api/login`・`api/me`・`checkPassword`・`ADMIN_PASSWORD_HASH` で全文検索 | 参照 0 件（エンドポイント自体も削除 → 呼び出しようがない） |
-| 8 | 管理者認証の HTTP 500 エラー | 認証コード（`api/auth.ts`）を削除、`/api/login` エンドポイント廃止 | 発生し得ない構成 |
-| 9–11 | ハウス管理・履歴・Box 機能の維持 | コード差分は認証関連のみ。既存機能ファイルは未変更 | 維持 |
-| 12 | 重要 API の無認証操作禁止 | 変更系 API に保護ゲート（`MANAGEMENT_PROTECTION` 未設定 → 403） | 実装済み。**Vercel 本番での動作は未検証**（下記 §2） |
+## v1.0.1 削除対象ファイル（前版から変わらず）
 
-### 0.1 pytest: **32 件すべて合格**（認証修正の影響なし・再実行で確認）
+| ファイル | 理由 |
+|---|---|
+| `src/components/Login.tsx` | 管理者ログイン画面（廃止） |
+| `api/auth.ts` | ADMIN_PASSWORD_HASH 認証（廃止） |
+
+## 0.1 pytest: **32 件すべて合格**
 
 | テストファイル | 件数 | 検証内容 |
 |---|---|---|
@@ -23,35 +28,27 @@ Farmo Auto Archive — v1.0.1（管理者パスワード認証の完全撤廃）
 | `tests/test_excel_book.py` | 5 | Excel シート追加/更新・別月保護・更新前バックアップ |
 | `tests/test_box_client.py` | 6 | JWT 署名・認証失敗時エラー（シークレット非漏洩）・フォルダ作成・sha1/size 検証・同名別名保存 |
 
-### 0.2 ビルド後の残存チェック（実測）
+## 0.2 ローカル検証（ビルド + API エンドポイント実行テスト）
 
-- `tsc && vite build` 成功。ビルド成果物 `dist/` に「ログイン」「ログアウト」「管理者パスワード」の文字列が出現しないことを確認。
-- 旧ファイル `src/components/Login.tsx`・`api/auth.ts` はリポジトリから削除済み（**GitHub 側でも削除が必要。§1 の削除リストを参照**）。
+- `tsc && npm run build`: **成功**。
+- Serverless Function をローカル実行（モック req/res）し、Box 環境変数を未設定の状態で検証:
+  - `GET /api/status` → **200**（box=未設定・missingEnv に不足変数名を列挙）
+  - `GET /api/summary` → **200**（初期値 + box_state=未設定 + 警告メッセージ）
+  - `GET /api/houses` → **200**（初期ハウス 5 施設）
+  - `GET /api/history` → **200**（records: 空配列）
+  - `GET /api/settings` → **200**（初期設定）
+  - `POST /api/trigger`（MANAGEMENT_PROTECTION 未設定）→ **403**（無認証での重要操作を拒否）
+  - 未知パス → 404
+- ビルド成果物にログイン UI の要素は含まれない（前回検証済み・v1.0.1 のまま）。
 
-## 1. ログイン画面が残っていた原因（分析）
-
-- v1.0.1 相当の更新が **`src/components/Login.tsx` と `api/auth.ts` の削除、および `App.tsx`・`api/index.ts` の置き換え** を含んでいなかった。
-- 特に GitHub のブラウザー画面からファイルを追加・上書きアップロードしても、**不要になった旧ファイルは自動削除されない**ため、`Login.tsx` と認証 API が残り続けた。
-- `App.tsx` が起動時に `/api/me` で認証状態を確認する分岐を持ち、未認証なら `<Login />` を表示する構成だったため、旧ファイルが残る限りログイン画面が出続けた。
-
-### 削除が必要な旧ファイル（GitHub 上で必ず削除すること）
-
-| ファイル | 理由 |
-|---|---|
-| `src/components/Login.tsx` | ログイン画面コンポーネント（廃止） |
-| `api/auth.ts` | 管理者パスワード認証（ADMIN_PASSWORD_HASH・セッショントークン）実装（廃止） |
-
-git コマンドの場合は `git rm` で削除が確実に伝播します。ブラウザーからアップロードする場合は、上記 2 ファイルを GitHub 画面上で明示的に Delete してください。
-
-## 2. 未検証項目（Vercel 本番環境での確認が必要）
+## 1. 未検証項目（Vercel 本番環境での確認が必要）
 
 | # | 項目 | 確認手順 |
 |---|---|---|
-| 1 | 本番 URL でログイン画面が出ずダッシュボードが直接表示される | docs/setup-vercel.md §4 の再デプロイ後、新しいシークレット ブラウザーセッションで開く |
-| 2 | 変更系 API の保護（MANAGEMENT_PROTECTION + Deployment Protection） | §3 の設定後、未ログイン状態（チーム外ブラウザー）で `/api/trigger` が保護されること、および設定済みメンバーでは操作可能なことを確認 |
-| 3 | ビルドキャッシュによる旧画面の残存確認 | Vercel で再デプロイ時に **「Redeploy with cleared build cache」** を選択（旧 `dist` の再利用を防ぐ） |
-| 4 | Vercel が正しい GitHub ブランチを参照しているか | Project → Settings → Git → Production Branch（`main`）を確認 |
-| 5 | Box 実接続・GitHub Actions 月次実行・farmo 自動操作 | 前版の検証手順のまま（docs/operation.md・setup-box.md）。未実施 |
+| 1 | 本番で /api/status・/api/summary が 200 を返す | 再デプロイ後、ブラウザーの開発者ツールのネットワークタブで確認 |
+| 2 | Box 未設定でダッシュボードが表示される | 環境変数を設定せずに開き「Box 接続状態: 未設定」と表示されることを確認 |
+| 3 | 変更系 API の保護（Deployment Protection） | docs/setup-vercel.md §3 の設定後、チーム外ブラウザーで /api/trigger が保護されることを確認 |
+| 4 | Box 実接続（JWT 認証）・GitHub Actions 月次実行・farmo 自動操作 | 前版の検証手順のまま（docs/operation.md・setup-box.md）。未実施 |
 
 **原則として、Vercel 本番環境での動作確認が取れるまで、これらの項目を「動作済み」と報告することはありません。**
 

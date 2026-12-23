@@ -8,7 +8,8 @@ const API = "https://api.box.com/2.0";
 const UPLOAD = "https://upload.box.com/2.0";
 
 export function boxEnvReady(): boolean {
-  return !!(process.env.BOX_CLIENT_ID && process.env.BOX_ENTERPRISE_ID && process.env.BOX_PRIVATE_KEY);
+  return !!(process.env.BOX_CLIENT_ID && process.env.BOX_CLIENT_SECRET
+    && process.env.BOX_ENTERPRISE_ID && process.env.BOX_PRIVATE_KEY);
 }
 
 export class BoxClient {
@@ -134,6 +135,12 @@ export class BoxClient {
     const res = await this.req(`${API}/files/${fileId}/content`);
     if (!res.ok) throw new Error(`Box ダウンロードに失敗 (file=${fileId}, HTTP ${res.status})`);
     return Buffer.from(await res.arrayBuffer());
+  }
+
+  async verifyConnection(): Promise<void> {
+    // 軽量な接続検証（自分自身のユーザー情報を取得・内容は使わない）
+    const res = await this.req(`${API}/users/me`);
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
   }
 }
 
