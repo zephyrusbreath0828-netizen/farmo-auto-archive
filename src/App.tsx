@@ -3,6 +3,7 @@ import Dashboard from "./components/Dashboard";
 import Houses from "./components/Houses";
 import History from "./components/History";
 import Settings from "./components/Settings";
+import { APP_VERSION } from "./lib/version";
 
 // v1.0.1: 管理者パスワード認証を完全撤廃。
 // 起動時にダッシュボードを直接表示する（ログイン画面・ログイン状態の分岐は存在しない）。
@@ -42,7 +43,7 @@ export default function App() {
         {tab === "history" && <History />}
         {tab === "settings" && <Settings />}
       </main>
-      <footer>Farmo Auto Archive v1.0.1 — GitHub Actions（定期実行）× Vercel（管理画面）× Box（保存）</footer>
+      <footer>Farmo Auto Archive v{APP_VERSION} — GitHub Actions（定期実行）× Vercel（管理画面）× Box（保存）</footer>
     </div>
   );
 }

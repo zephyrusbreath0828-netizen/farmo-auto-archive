@@ -1,8 +1,9 @@
-# ファイル構成一覧・総ファイル数（v1.0.1）
+# ファイル構成一覧・総ファイル数（v1.0.2）
 
 **総ファイル数: 41 個**（制約: 100 個以下 ✔ / 推奨: 50 個以下 ✔）
 
-v1.0.0 からの変更: `src/components/Login.tsx` と `api/auth.ts` を削除（-2）。
+v1.0.2 での変更: `api/box.ts` を削除し Box クライアントを `api/index.ts` に統合（-1）、`src/lib/version.ts` を追加（+1）で総数は変わらず。
+v1.0.1 からの変更: `src/components/Login.tsx` と `api/auth.ts` を削除（-2）。
 
 ```
 farmo-auto-archive/
@@ -11,8 +12,7 @@ farmo-auto-archive/
 │       ├── monthly-backup.yml      月次バックアップ（cron + 手動実行）
 │       └── ci.yml                  pytest + フロントエンドビルドの CI
 ├── api/                            Vercel Serverless（Functions は 1 個のみ）
-│   ├── index.ts                    単一 API エントリポイント（変更系 API は保護ゲートつき）
-│   └── box.ts                      Box REST クライアント（JWT）
+│   └── index.ts                    単一 API エントリポイント（Box クライアント統合・変更系 API は保護ゲートつき）
 ├── docs/
 │   ├── setup-github.md             GitHub アップロード・Secrets・cron 手順
 │   ├── setup-vercel.md             Vercel デプロイ・環境変数・Deployment Protection 手順
@@ -31,7 +31,7 @@ farmo-auto-archive/
 │   └── run_backup.py               バックアップ実行オーケストレータ
 ├── src/
 │   ├── main.tsx / App.tsx / styles.css   管理画面（認証なし・ダッシュボード直表示）
-│   ├── lib/{api.ts, types.ts}
+│   ├── lib/{api.ts, types.ts, version.ts}
 │   └── components/{Dashboard, Houses, History, Settings}.tsx
 ├── tests/
 │   ├── test_split.py / test_merge.py / test_excel_book.py / test_box_client.py
@@ -45,12 +45,13 @@ farmo-auto-archive/
 └── .gitignore
 ```
 
-## v1.0.1 での削除対象（GitHub 上で必ず削除）
+## v1.0.1/v1.0.2 での削除対象（GitHub 上で必ず削除）
 
 | ファイル | 理由 |
 |---|---|
-| `src/components/Login.tsx` | 管理者ログイン画面（廃止） |
-| `api/auth.ts` | ADMIN_PASSWORD_HASH 認証・セッショントークン（廃止） |
+| `src/components/Login.tsx` | 管理者ログイン画面（廃止・v1.0.1） |
+| `api/auth.ts` | ADMIN_PASSWORD_HASH 認証・セッショントークン（廃止・v1.0.1） |
+| `api/box.ts` | 内容を `api/index.ts` に統合済み（廃止・v1.0.2・ERR_MODULE_NOT_FOUND 対策） |
 
 ## アップロード不要なファイル（`.gitignore` 済・ZIP に含めない）
 

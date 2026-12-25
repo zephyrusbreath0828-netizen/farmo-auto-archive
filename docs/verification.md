@@ -1,23 +1,21 @@
 # テスト結果・未実装/未検証項目
 
-Farmo Auto Archive — v1.0.1（API安定化: HTTP 500 解消・Box 未接続時の正常動作）— 2026-12-23 時点
+Farmo Auto Archive — v1.0.2（モジュール読み込みエラー修正）— 2026-12-23 時点
 
-## API 通信エラー（HTTP 500）の原因と対策
+## v1.0.2 修正: ERR_MODULE_NOT_FOUND
 
-- **原因（最有力）**: GitHub 上の `api/index.ts` が旧版のまま（削除済み `api/auth.ts` を import する版）でデプロイされた結果、Function のモジュール読み込み時に例外が発生し、`/api/*` がすべて 500 になっていた。
-- **対策**: `api/index.ts` を全面改修（auth.ts への依存は存在しない）。加えて:
-  - `vercel.json` の rewrite を `/api/(.*) → /api/index?__path=$1` に変更し、元パスを確実に取得（req.url が書き換えられても `__path` で解決）。
-  - Box 未接続を**正常な初期状態**として扱う: GET 系 5 エンドポイント（status / summary / houses / history / settings）は Box 未設定でも 200 + 初期値を返す。
-  - Box 状態を「未設定 / 接続失敗 / 接続済み」で区別して表示（未設定の環境変数名を値なしで通知）。
-  - 構造化エラーログ（api_path / http_method / error_class / stage / ts）を Vercel ログへ出力（秘密情報は記録しない）。
-- **運用上の注意**: GitHub で `api/index.ts`・`vercel.json` の両方を確実に差し替えること（ブラウザーアップロードの場合は上書き + 削除対象ファイルの削除が必要）。
+- **エラー**: Vercel 本番の Functions ログで `ERR_MODULE_NOT_FOUND: Cannot find module '/var/task/api/box'`。
+- **原因**: `api/index.ts` から相対 import していた `api/box.ts` が、Vercel の実行環境（`/var/task`）に同梱されず、実行時のモジュール解決に失敗していた。
+- **対策**: Box クライアント（JWT・REST 直呼び）の全コードを `api/index.ts` に統合し、**`api/box.ts` を廃止**。Function は単一ファイルで完結し、実行時の相対モジュール解決自体を不要にした（Serverless Functions は 1 個のまま）。
+- **バージョン管理**: `package.json` を 1.0.2 に更新。`/api/status` が `version` を返却し、フッターとダッシュボードに「v1.0.2」を表示。以後の修正ではパッチバージョンを必ず 1 つ進める（同じ番号を再利用しない）。
 
-## v1.0.1 削除対象ファイル（前版から変わらず）
+## v1.0.1 削除対象ファイル（GitHub 上で必ず削除）
 
 | ファイル | 理由 |
 |---|---|
-| `src/components/Login.tsx` | 管理者ログイン画面（廃止） |
-| `api/auth.ts` | ADMIN_PASSWORD_HASH 認証（廃止） |
+| `src/components/Login.tsx` | 管理者ログイン画面（廃止・v1.0.1） |
+| `api/auth.ts` | ADMIN_PASSWORD_HASH 認証（廃止・v1.0.1） |
+| `api/box.ts` | 内容を `api/index.ts` に統合済み（廃止・v1.0.2）。**残すと ERR_MODULE_NOT_FOUND とは別に古い実装が残存します** |
 
 ## 0.1 pytest: **32 件すべて合格**
 
@@ -32,26 +30,23 @@ Farmo Auto Archive — v1.0.1（API安定化: HTTP 500 解消・Box 未接続時
 
 - `tsc && npm run build`: **成功**。
 - Serverless Function をローカル実行（モック req/res）し、Box 環境変数を未設定の状態で検証:
-  - `GET /api/status` → **200**（box=未設定・missingEnv に不足変数名を列挙）
+  - `GET /api/status` → **200**（box=未設定・missingEnv に不足変数名を列挙・`version: "1.0.2"`）
   - `GET /api/summary` → **200**（初期値 + box_state=未設定 + 警告メッセージ）
   - `GET /api/houses` → **200**（初期ハウス 5 施設）
   - `GET /api/history` → **200**（records: 空配列）
   - `GET /api/settings` → **200**（初期設定）
   - `POST /api/trigger`（MANAGEMENT_PROTECTION 未設定）→ **403**（無認証での重要操作を拒否）
   - 未知パス → 404
-- ビルド成果物にログイン UI の要素は含まれない（前回検証済み・v1.0.1 のまま）。
+- ビルド成果物にログイン UI の要素は含まれない（v1.0.1 検証済み・構成変更なし）。
 
 ## 1. 未検証項目（Vercel 本番環境での確認が必要）
 
 | # | 項目 | 確認手順 |
 |---|---|---|
-| 1 | 本番で /api/status・/api/summary が 200 を返す | 再デプロイ後、ブラウザーの開発者ツールのネットワークタブで確認 |
+| 1 | 本番で `/api/status`・`/api/summary` が 200 を返す（ERR_MODULE_NOT_FOUND の解消確認） | 再デプロイ後、ブラウザーの開発者ツールのネットワークタブで確認 |
 | 2 | Box 未設定でダッシュボードが表示される | 環境変数を設定せずに開き「Box 接続状態: 未設定」と表示されることを確認 |
-| 3 | 変更系 API の保護（Deployment Protection） | docs/setup-vercel.md §3 の設定後、チーム外ブラウザーで /api/trigger が保護されることを確認 |
-| 4 | Box 実接続（JWT 認証）・GitHub Actions 月次実行・farmo 自動操作 | 前版の検証手順のまま（docs/operation.md・setup-box.md）。未実施 |
+| 3 | フッター・ダッシュボードに v1.0.2 が表示される | 再デプロイ後に画面下部とダッシュボードで確認 |
+| 4 | 変更系 API の保護（Deployment Protection） | docs/setup-vercel.md §3 の設定後、チーム外ブラウザーで /api/trigger が保護されることを確認 |
+| 5 | Box 実接続（JWT 認証）・GitHub Actions 月次実行・farmo 自動操作 | 前版の検証手順のまま（docs/operation.md・setup-box.md）。未実施 |
 
 **原則として、Vercel 本番環境での動作確認が取れるまで、これらの項目を「動作済み」と報告することはありません。**
-
-## 3. テストデータについて
-
-テストに使用した CSV・鍵はすべて合成データであり、実データとは区別されています（リポジトリにはテストデータを含めず、テストコード内で生成）。

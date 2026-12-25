@@ -1,4 +1,4 @@
-# Farmo Auto Archive v1.0.1
+# Farmo Auto Archive v1.0.2
 
 農業IoTサービス「farmo（ファーモ）」の観測データを、**有料 API を契約せずに**自動取得・整理・保存する Web アプリケーションです。
 
@@ -7,7 +7,7 @@
 - 複数 CSV の結合・重複排除・**月次 CSV**・**解析用 Excel（月別シート）**を自動生成
 - **Box** に原本 CSV / 月次 CSV / Excel を保存
 - **GitHub Actions**（定期実行）+ **Vercel**（日本語管理画面）+ **Box**（保存）の無料枠で運用
-- ソースファイル数 **41 ファイル**（100 個以下の制約をクリア、目標の 50 個以下。v1.0.1 で認証関連 2 ファイルを削除）
+- ソースファイル数 **41 ファイル**（100 個以下の制約をクリア、目標の 50 個以下。v1.0.1 で認証関連 2 ファイルを削除、v1.0.2 で Box クライアントを index.ts へ統合・version.ts を追加で増減なし）
 
 ## 構成
 
@@ -31,7 +31,7 @@
 | パス | 内容 |
 |---|---|
 | `src/` | React 管理画面（ダッシュボード / ハウス管理 / 履歴 / 設定） |
-| `api/` | Vercel Serverless（1 エントリポイント + auth + Box クライアント） |
+| `api/` | Vercel Serverless（単一 `index.ts` にエントリポイント + Box クライアントを統合） |
 | `scripts/` | Python バッチ（期間分割・CSV結合・Excel生成・Box連携・farmo取得・実行制御） |
 | `tests/` | pytest テストスイート（期間分割 / CSV結合 / Excel / Box モック） |
 | `.github/workflows/` | 月次バックアップ + CI |
@@ -45,6 +45,12 @@
 4. [docs/operation.md](docs/operation.md) — 初回バックアップ・手動CSV取り込み・過去一括取得
 5. [docs/verification.md](docs/verification.md) — テスト結果・**未実装・未検証項目一覧**
 6. [docs/file-list.md](docs/file-list.md) — ファイル構成一覧・総ファイル数
+
+## 変更履歴
+
+- **v1.0.2**（2026-12-23）: Vercel 本番の `ERR_MODULE_NOT_FOUND: Cannot find module '/var/task/api/box'` を修正。Box クライアント（JWT）を `api/index.ts` に統合し `api/box.ts` を廃止（実行時の相対モジュール解決を不要に）。`/api/status`・`/api/summary` の動作を確認。`/api/status` が `version` を返却し、フッターとダッシュボードにバージョン表示を追加
+- v1.0.1（2026-12-23）: 管理者パスワード認証の完全撤廃。API 500 を解消（rewrite で元パスを確実に取得・Box 未接続時は GET 系が 200 + 初期値・構造化エラーログ・重要操作の保護ゲート）
+- v1.0.0: 初版
 
 ## セキュリティ（v1.0.1）
 

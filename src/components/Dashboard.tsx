@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { api } from "../lib/api";
 import type { Status, Summary } from "../lib/types";
+import { APP_VERSION } from "../lib/version";
 
 function fmt(s: string | null): string {
   if (!s) return "—";
@@ -29,6 +30,7 @@ export default function Dashboard() {
 
   return (
     <>
+      <p className="note">管理画面バージョン: v{APP_VERSION}</p>
       {summary.warning && <div className="card"><p className="error">{summary.warning}</p>
         {summary.box_state === "未設定" && summary.box_missing_env && summary.box_missing_env.length > 0 && (
           <p className="note">未設定の Box 環境変数: {summary.box_missing_env.join(" / ")}（値は表示されません。docs/setup-box.md を参照）</p>
